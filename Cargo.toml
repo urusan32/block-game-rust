@@ -1,0 +1,16 @@
+[package]
+name = "block_game"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+cpal = "0.18"
+macroquad = "0.4"
+
+[dev-dependencies]
+cucumber = "0.23"
+futures = "0.3"
+
+[[test]]
+name = "features"
+harness = false

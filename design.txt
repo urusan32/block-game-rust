@@ -1,0 +1,189 @@
+# Block Game
+
+## Game Design
+Block Game is an original falling-block puzzle game. It uses its own name, colors, and original chiptune music.
+
+### Play area
+A main play area that starts empty is 20 blocks tall and 10 blocks wide. There are no hidden rows; pieces spawn in the top two visible rows.
+
+### Pieces
+Pieces are the 7 standard four-block shapes (I, O, T, S, Z, J, L). The order is chosen with a "bag of 7" randomizer: each group of 7 consecutive pieces contains every shape exactly once, in shuffled order.
+
+### Falling, timing and locking
+Pieces fall one row per gravity tick. The tick interval starts fairly slow and gets faster as the level increases (see Speed).
+
+Locking follows the gravity clock. Between ticks the player can freely slide and rotate the piece, even when it is resting on the stack. On each gravity tick, if the piece can move down one row it does. If moving down would make it intersect the stack or floor, it locks in place at that moment. So a player can slide a piece sideways at the last moment, as long as they do it before the next tick.
+
+Soft drop (holding Down) shortens the tick interval to 50 ms (or the normal interval, if that is already shorter). Locking still happens on a failed tick. Hard drop moves the piece straight down as far as it can go and locks it immediately.
+
+When a piece locks, any full rows are cleared, the rows above move down, and the next piece is released at the top.
+
+### Rotation
+Rotation is basic: the player can rotate the piece in either direction. If the rotated piece would overlap a wall, the floor or the stack, the game tries shifting it sideways by these column offsets in order: 0, -1, +1, -2, +2. The first position that fits is used. If none fit, the rotation does nothing. The top of the board blocks rotation like a wall, so an I piece must fall one row from its starting position before it can stand upright.
+
+### Spawning and game over
+A new piece spawns in its starting rotation, in the top two rows, horizontally centred (columns 3-6). If that position is blocked, the game scans for another valid start location in the top rows by trying column offsets 0, -1, +1, -2, +2, -3, +3, and so on, until every column the piece could occupy has been tried. If no valid location is found, the game ends.
+
+### Scoring and levels
+- Line clears: 1 line = 100, 2 = 300, 3 = 500, 4 = 800 points, multiplied by (level + 1), using the level before the clear. (The clear that reaches a new level still scores at the old level.)
+- Soft drop: +1 point per row the piece is moved down by soft drop.
+- Hard drop: +2 points per row dropped.
+- Level = starting level + (total lines cleared / 10), rounded down.
+
+### Speed
+Gravity interval in milliseconds by level:
+  0: 800   1: 720   2: 630   3: 550   4: 470
+  5: 380   6: 300   7: 220   8: 130   9: 100
+  10-12: 80   13-15: 70   16 and above: 50
+
+### Controls
+- Left / Right arrow: move the piece sideways. Holding the key repeats the move after a 170 ms delay, then every 50 ms.
+- Down arrow: soft drop (hold).
+- Space: hard drop.
+- Z: rotate counter-clockwise. X (or Up arrow): rotate clockwise.
+- Esc or P: pause / resume. While paused, Q quits to the main menu.
+- Menus: Up / Down arrows to choose, Enter to select, Esc to go back.
+
+### Screens
+- Main menu: Start, High Scores, Options, Exit.
+- Playing: the play area, a next-piece view, and the current score, level and lines cleared.
+- Paused: an overlay on top of the playing screen. The play area is hidden while paused.
+- Game over: shows a game over message and the final score. If the score is in the top 10, the player enters three initials (letters A-Z, Backspace to correct, Enter to confirm), and the score is added to the high score list. Then the high score page is shown, with the new entry highlighted. If the score doesn't make the top 10, Enter or Esc returns to the main menu.
+- High scores: the top 10 scores, each with initials, score and level reached. Enter or Esc returns to the main menu.
+- Options:
+  - Music: on / off
+  - Music volume: 0-10
+  - Sound effects: on / off
+  - Starting level: 0-9
+  Options last until the game is closed; they are not saved.
+
+### High score storage
+High scores are saved to scores.txt in the same directory as the game executable. It is loaded at startup and rewritten whenever a new score is entered. Each line has the form:
+  INITIALS SCORE LEVEL
+for example "ABC 12400 7". A missing or unreadable file means an empty high score list. Lines that can't be read are skipped. If the file has more than 10 entries, only the top 10 are kept. scores.txt is listed in .gitignore so it stays local.
+
+### Audio
+Basic chiptune music, original compositions: one theme for the menus and one for gameplay. Music is synthesized in code using square and triangle waves; no audio files are used. Short sound effects play for moving, rotating, locking, clearing lines (a special one for 4 lines), levelling up and game over.
+
+### Not in this version
+No ghost piece, no hold slot, no saved options, no key rebinding.
+
+## Technical design
+The game is written in Rust (stable, 2024 edition), as a single Cargo package
+with a library crate (all game logic) and a thin binary (window, input, drawing,
+audio device).
+
+### Crates
+- macroquad: window, keyboard input, 2D drawing, built-in text. It loads
+  libGL/libX11 at runtime, so no -dev packages are needed for graphics.
+- cpal: raw audio output stream (ALSA on Linux). All music and sound effects are
+  synthesized into this stream; macroquad's own audio is not used.
+- cucumber (dev only): runs the Gherkin .feature files.
+
+### Core principle: logic is headless and deterministic
+Nothing in the library reads the real clock, the real keyboard or the real
+random generator. The binary feeds it:
+- elapsed time in whole milliseconds each frame,
+- the set of keys currently held plus the keys pressed this frame,
+- a piece source (a seeded bag in the game, a scripted order in tests).
+The library returns state to draw and a list of events (for sound). This lets
+the Gherkin tests drive exact timings ("when 800 ms pass") with no window.
+
+### Modules (src/)
+- piece.rs: PieceKind (I O T S Z J L) and the 4 rotation states of each, as
+  cell offsets inside a bounding box. I uses a 4x4 box whose spawn state is the
+  box's second row, so the box top sits at row -1 at spawn; that is what makes
+  the top of the board block the I piece from standing up until it has fallen
+  one row. The others use a 3x3 box with spawn cells in box rows 0-1 (O sits
+  in the box's right two columns). Every box spawns at column 3, giving
+  columns 3-6.
+- rng.rs: a small seeded generator (SplitMix64), so no random crate is needed.
+- bag.rs: Bag randomizer behind a `PieceSource` trait. `BagSource` holds a
+  shuffled list of all 7 and refills when empty; each new game starts with a
+  fresh bag. Tests use `ScriptedSource`.
+- board.rs: 10x20 grid of Option<PieceKind> (row 0 = top). Collision test
+  (walls, floor, top, stack), placing cells, clearing full rows.
+- game.rs: one game in progress: board, active piece (kind, rotation, row,
+  col), next piece, score, lines, start level, gravity accumulator, soft drop
+  flag. Operations: shift(cols), rotate(dir) with kicks 0,-1,+1,-2,+2,
+  hard_drop, set_soft_drop, and advance(ms). The gravity accumulator is not reset
+  by moving or rotating, only when a new piece spawns. On each gravity tick:
+  move down, or lock -> clear rows -> score -> spawn (with the column scan) ->
+  maybe game over. Emits GameEvent: Moved, Rotated, Locked, LinesCleared(n),
+  LevelUp, GameOver.
+- rules.rs: pure tables/functions: gravity_ms(level), line_score(n, level),
+  level(start, lines).
+- input.rs: Key (arrows, Space, Enter, Esc, Backspace, Letter('A'-'Z')) and
+  Input (keys held now + keys pressed this frame).
+- sound.rs: Sound (each sound effect, with a priority), Theme and MusicState.
+- app.rs: screen state machine: MainMenu, Playing, Paused, GameOver (which
+  also handles initials entry), HighScores, Options. Owns Options (music
+  on/off, volume 0-10, sfx on/off, start level 0-9), the high score table and
+  the Left/Right auto-repeat (170 ms delay, then every 50 ms; the most
+  recently pressed direction wins). `App::update(ms, &Input) -> Vec<Sound>`
+  runs this frame's key presses, then steps game time 1 ms at a time so
+  auto-repeat and gravity interleave exactly. Sounds are dropped there when
+  sound effects are off. The binary polls `music()` (theme + paused, None when
+  music is off), `menu()` (title, item texts, selection) and `should_exit()`.
+- scores.rs: HighScore {initials, score, level}; parse (skip bad lines, sort,
+  keep top 10), format, qualifies(score), insert -> index for highlighting.
+  File I/O goes through a path given at startup (next to the executable via
+  std::env::current_exe; tests pass a temp directory).
+- audio/ : synth.rs (square + triangle oscillators, simple volume envelopes),
+  music.rs (the two original themes as note data:
+  pitch, length, channel; looped by a step sequencer), sfx.rs (short
+  pitch-sweep patterns per event), output.rs (cpal stream; the game thread
+  sends AudioCommand through an mpsc channel: Music(MusicState), Volume(0-1),
+  Sfx(Sound)). Synth::render is pure and can be tested by rendering into a
+  buffer. If no audio device opens, the game runs silently.
+- main.rs (binary): macroquad loop: read keys -> App::update -> forward
+  events to audio -> draw. Fixed logical size 640x720, scaled to fit the
+  window. The renderer only reads App state; it never changes it.
+
+### Decisions where the spec is open (change if you disagree)
+- Ties in high scores: a new score goes below existing equal scores, so a score
+  equal to the 10th entry of a full list does not qualify. Any score qualifies
+  while the list has fewer than 10 entries (including 0).
+- A hard drop of 0 rows scores 0 and still locks.
+- The gravity timer restarts when a new piece spawns.
+- Releasing Down returns to the normal interval; time already accumulated
+  carries over (a tick fires at once if it is already past due).
+- While paused, gravity, auto-repeat and the music position all stop.
+- Game over plays its sound and switches to the menu theme on the game over
+  screen.
+- Menu selection wraps around (Up on the first item goes to the last).
+- Options: Left / Right step the selected value (volume and level stop at
+  their limits); Enter toggles on/off values and steps numbers up, wrapping
+  to 0. A "Back" item returns to the main menu, as does Esc.
+- Initials entry: Enter does nothing until three letters are typed; Esc
+  does nothing (the score must be entered).
+- Q only quits from the pause screen; it does nothing while playing.
+- Initials in scores.txt must be three uppercase letters, otherwise the line
+  is skipped.
+- If Left and Right are both held and the newer one is released, the older
+  one takes over after a fresh 170 ms delay.
+- Sound effects share one voice; a new effect doesn't cut off a more
+  important one (e.g. a move sound doesn't cut off a line clear).
+
+## Testing
+High-level integration tests are written in Gherkin (.feature files).
+
+- Location: tests/features/*.feature, run by tests/features.rs (a cucumber
+  runner, `harness = false`), so `cargo test` runs everything.
+- The World holds an App with a ScriptedSource, a virtual clock and a temp
+  scores directory. Steps drive it only through App::update with keys and
+  milliseconds, like the real binary does.
+- Boards are written as ASCII art in steps, '.' empty and '#' filled, e.g.
+    Given the board:
+      """
+      ..........
+      ##########
+      """
+  (rows given are the bottom rows; everything above is empty), and the active
+  piece can be checked the same way, with the piece shown as '@'.
+- Feature files: bag, spawning, movement, auto_repeat, rotation,
+  gravity_and_locking, drops, line_clears (with scoring and levels), pause,
+  menus, options, high_scores (including file parsing).
+- Small unit tests (cargo test) check that each music theme's tracks have
+  equal length. Audio output and drawing are not covered by tests.
+
