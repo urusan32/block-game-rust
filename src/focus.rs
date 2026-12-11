@@ -10,18 +10,19 @@
 #[cfg(target_os = "linux")]
 mod x11 {
     use macroquad::miniquad::native::linux_x11::libx11::*;
-    use macroquad::miniquad::native::module::Module;
-    use std::ffi::{CString, c_long, c_uchar, c_ulong, c_void};
+    use std::ffi::{CString, c_int, c_long, c_uchar, c_ulong, c_void};
     use std::ptr;
 
-    /// Reads a property of `window`: 32-bit items (handed back by Xlib as
-    /// c_ulong) for format 32, raw bytes for format 8.
-    unsafe fn get_property(
+    /// Reads a property of `window` if it has the given format. Xlib hands
+    /// back format-32 items as c_ulong and format-8 items as bytes, so `T`
+    /// must be c_ulong for format 32 and u8 for format 8.
+    unsafe fn get_property<T: Copy>(
         x: &LibX11,
         display: *mut Display,
         window: Window,
         property: Atom,
-    ) -> Option<(Vec<c_ulong>, Vec<u8>)> {
+        want_format: c_int,
+    ) -> Vec<T> {
         let mut actual_type: Atom = 0;
         let mut format = 0;
         let mut count: c_ulong = 0;
@@ -43,34 +44,21 @@ mod x11 {
                 &mut data,
             );
             if status != Success || data.is_null() {
-                return None;
+                return Vec::new();
             }
-            let n = count as usize;
-            let result = match format {
-                32 => (
-                    std::slice::from_raw_parts(data as *const c_ulong, n).to_vec(),
-                    Vec::new(),
-                ),
-                8 => (Vec::new(), std::slice::from_raw_parts(data, n).to_vec()),
-                _ => (Vec::new(), Vec::new()),
+            let items = if format == want_format {
+                std::slice::from_raw_parts(data as *const T, count as usize).to_vec()
+            } else {
+                Vec::new()
             };
             (x.XFree)(data as *mut c_void);
-            Some(result)
+            items
         }
     }
 
     /// Returns true once the request has been sent (or can never be sent).
     pub fn try_focus(title: &str) -> bool {
         let Ok(mut x) = LibX11::try_load() else {
-            return true;
-        };
-        // miniquad's bindings lack XDefaultRootWindow, so look it up directly.
-        type RootFn = unsafe extern "C" fn(*mut Display) -> Window;
-        let Some(default_root) = Module::load("libX11.so.6")
-            .or_else(|_| Module::load("libX11.so"))
-            .ok()
-            .and_then(|m| Some((m.get_symbol::<RootFn>("XDefaultRootWindow").ok()?, m)))
-        else {
             return true;
         };
         unsafe {
@@ -86,16 +74,15 @@ mod x11 {
             let net_wm_name = atom(&mut x, "_NET_WM_NAME");
             let wm_name = atom(&mut x, "WM_NAME");
             let active = atom(&mut x, "_NET_ACTIVE_WINDOW");
-            let root = (default_root.0)(display);
+            // Xlib's DefaultRootWindow macro, which miniquad's bindings lack.
+            let d = &*(display as _XPrivDisplay);
+            let root = (*d.screens.offset(d.default_screen as isize)).root;
 
-            let clients = get_property(&x, display, root, client_list)
-                .map(|(items, _)| items)
-                .unwrap_or_default();
+            let clients: Vec<c_ulong> = get_property(&x, display, root, client_list, 32);
             let target = clients.into_iter().find(|&w| {
-                [net_wm_name, wm_name].iter().any(|&prop| {
-                    get_property(&x, display, w, prop)
-                        .is_some_and(|(_, bytes)| bytes == title.as_bytes())
-                })
+                [net_wm_name, wm_name]
+                    .iter()
+                    .any(|&prop| get_property::<u8>(&x, display, w, prop, 8) == title.as_bytes())
             });
 
             if let Some(window) = target {

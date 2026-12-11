@@ -25,6 +25,13 @@ impl Wave {
             Wave::Triangle => 4.0 * (phase - 0.5).abs() - 1.0,
         }
     }
+
+    /// The value at `phase`, then advances `phase` by one sample of `freq`.
+    fn next(self, phase: &mut f32, freq: f32, sample_rate: f32) -> f32 {
+        let value = self.sample(*phase);
+        *phase = (*phase + freq / sample_rate).fract();
+        value
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,9 +62,7 @@ impl Track {
         let release = ((0.015 * sample_rate) as u32).min(length / 3);
         let value = match freq {
             Some(f) if self.position < length - release => {
-                let v = self.wave.sample(self.phase);
-                self.phase = (self.phase + f / sample_rate).fract();
-                v * self.gain
+                self.wave.next(&mut self.phase, f, sample_rate) * self.gain
             }
             _ => 0.0,
         };
@@ -91,9 +96,7 @@ impl SfxVoice {
         let t = self.position as f32 / length as f32;
         let freq = seg.from_hz + (seg.to_hz - seg.from_hz) * t;
         let value = if freq > 0.0 {
-            let v = seg.wave.sample(self.phase) * seg.gain * (1.0 - 0.5 * t);
-            self.phase = (self.phase + freq / sample_rate).fract();
-            v
+            seg.wave.next(&mut self.phase, freq, sample_rate) * seg.gain * (1.0 - 0.5 * t)
         } else {
             0.0
         };

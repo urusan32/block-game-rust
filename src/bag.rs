@@ -2,7 +2,6 @@
 
 use crate::piece::PieceKind;
 use crate::rng::Rng;
-use std::collections::VecDeque;
 
 pub trait PieceSource {
     fn next_piece(&mut self) -> PieceKind;
@@ -45,7 +44,8 @@ impl PieceSource for BagSource {
 /// A fixed, repeating order of pieces, for tests.
 pub struct ScriptedSource {
     script: Vec<PieceKind>,
-    queue: VecDeque<PieceKind>,
+    /// How many pieces have been handed out since the last reset.
+    drawn: usize,
 }
 
 impl ScriptedSource {
@@ -54,22 +54,17 @@ impl ScriptedSource {
             !script.is_empty(),
             "a piece script needs at least one piece"
         );
-        ScriptedSource {
-            queue: script.iter().copied().collect(),
-            script,
-        }
+        ScriptedSource { script, drawn: 0 }
     }
 }
 
 impl PieceSource for ScriptedSource {
     fn next_piece(&mut self) -> PieceKind {
-        if self.queue.is_empty() {
-            self.queue.extend(self.script.iter().copied());
-        }
-        self.queue.pop_front().expect("queue was just refilled")
+        self.drawn += 1;
+        self.script[(self.drawn - 1) % self.script.len()]
     }
 
     fn reset(&mut self) {
-        self.queue = self.script.iter().copied().collect();
+        self.drawn = 0;
     }
 }

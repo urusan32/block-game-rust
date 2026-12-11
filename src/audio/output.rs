@@ -14,13 +14,9 @@ pub struct AudioOut {
 impl AudioOut {
     pub fn start() -> AudioOut {
         let (sender, receiver) = mpsc::channel();
-        let stream = match open_stream(receiver) {
-            Ok(stream) => Some(stream),
-            Err(err) => {
-                eprintln!("audio disabled: {err}");
-                None
-            }
-        };
+        let stream = open_stream(receiver)
+            .inspect_err(|err| eprintln!("audio disabled: {err}"))
+            .ok();
         AudioOut {
             sender,
             _stream: stream,

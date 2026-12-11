@@ -12,35 +12,19 @@ pub const REPEAT_INTERVAL_MS: u32 = 50;
 pub const MAX_START_LEVEL: u32 = 9;
 pub const MAX_VOLUME: u8 = 10;
 
-/// Gravity tick interval in milliseconds for a level.
+/// Gravity tick interval in milliseconds for each level; later levels use 50.
+const GRAVITY_MS: [u32; 16] = [
+    800, 720, 630, 550, 470, 380, 300, 220, 130, 100, 80, 80, 80, 70, 70, 70,
+];
+
 pub fn gravity_ms(level: u32) -> u32 {
-    match level {
-        0 => 800,
-        1 => 720,
-        2 => 630,
-        3 => 550,
-        4 => 470,
-        5 => 380,
-        6 => 300,
-        7 => 220,
-        8 => 130,
-        9 => 100,
-        10..=12 => 80,
-        13..=15 => 70,
-        _ => 50,
-    }
+    GRAVITY_MS.get(level as usize).copied().unwrap_or(50)
 }
 
 /// Points for clearing `lines` rows at once, at `level` (the level before the clear).
 pub fn line_score(lines: u32, level: u32) -> u32 {
-    let base = match lines {
-        1 => 100,
-        2 => 300,
-        3 => 500,
-        4 => 800,
-        _ => 0,
-    };
-    base * (level + 1)
+    const BASE: [u32; 5] = [0, 100, 300, 500, 800];
+    BASE.get(lines as usize).copied().unwrap_or(0) * (level + 1)
 }
 
 pub fn level(start_level: u32, lines: u32) -> u32 {

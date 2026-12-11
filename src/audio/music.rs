@@ -24,31 +24,24 @@ pub struct ThemeDef {
     pub tracks: Vec<TrackDef>,
 }
 
-const LEAD: Wave = Wave::Square(0.5);
-const HARMONY: Wave = Wave::Square(0.25);
-const BASS: Wave = Wave::Triangle;
+/// Wave and gain of the lead, harmony and bass tracks, in that order.
+const VOICES: [(Wave, f32); 3] = [
+    (Wave::Square(0.5), 0.10),
+    (Wave::Square(0.25), 0.05),
+    (Wave::Triangle, 0.22),
+];
 
 fn note_frequency(name: &str) -> Option<f32> {
     let mut chars = name.chars();
-    let semitone = match chars.next()? {
-        'C' => 0,
-        'D' => 2,
-        'E' => 4,
-        'F' => 5,
-        'G' => 7,
-        'A' => 9,
-        'B' => 11,
-        _ => return None,
+    // Semitones above C of each natural note.
+    let semitone = [0, 2, 4, 5, 7, 9, 11]["CDEFGAB".find(chars.next()?)?];
+    let rest = chars.as_str();
+    let accidental = match rest.chars().next() {
+        Some('#') => 1,
+        Some('b') => -1,
+        _ => 0,
     };
-    let rest: String = chars.collect();
-    let (accidental, octave) = match rest.strip_prefix('#') {
-        Some(o) => (1, o),
-        None => match rest.strip_prefix('b') {
-            Some(o) => (-1, o),
-            None => (0, rest.as_str()),
-        },
-    };
-    let octave: i32 = octave.parse().ok()?;
+    let octave: i32 = rest.strip_prefix(['#', 'b']).unwrap_or(rest).parse().ok()?;
     let midi = 12 * (octave + 1) + semitone + accidental;
     Some(440.0 * 2f32.powf((midi - 69) as f32 / 12.0))
 }
@@ -62,11 +55,9 @@ pub fn parse_track(text: &str) -> Vec<Note> {
             let steps = steps
                 .parse()
                 .unwrap_or_else(|_| panic!("bad note length in {token:?}"));
-            let freq = if name == "-" {
-                None
-            } else {
-                Some(note_frequency(name).unwrap_or_else(|| panic!("bad note name in {token:?}")))
-            };
+            let freq = (name != "-").then(|| {
+                note_frequency(name).unwrap_or_else(|| panic!("bad note name in {token:?}"))
+            });
             Note { freq, steps }
         })
         .collect()
@@ -80,6 +71,19 @@ fn octave_bar(low: &str, high: &str) -> String {
 /// A bar of off-beat eighth-note stabs.
 fn offbeat_bar(note: &str) -> String {
     format!("-/2 {note}/2 ").repeat(4)
+}
+
+fn theme_def(bpm: f32, tracks: [&str; 3]) -> ThemeDef {
+    let tracks = VOICES
+        .iter()
+        .zip(tracks)
+        .map(|(&(wave, gain), text)| TrackDef {
+            wave,
+            gain,
+            notes: parse_track(text),
+        })
+        .collect();
+    ThemeDef { bpm, tracks }
 }
 
 pub fn theme(theme: Theme) -> ThemeDef {
@@ -97,26 +101,7 @@ fn menu_theme() -> ThemeDef {
                    G4/8 E4/8  A4/8 F4/8  F4/8 D4/8  E4/8 -/8";
     let bass = "C3/4 G3/4 C3/4 G3/4  A2/4 E3/4 A2/4 E3/4  D3/4 A3/4 D3/4 A3/4  G2/4 D3/4 G2/4 D3/4 \
                 C3/4 G3/4 C3/4 G3/4  F2/4 C3/4 F2/4 C3/4  D3/4 A3/4 G2/4 D3/4  C3/8 G2/4 C3/4";
-    ThemeDef {
-        bpm: 96.0,
-        tracks: vec![
-            TrackDef {
-                wave: LEAD,
-                gain: 0.10,
-                notes: parse_track(lead),
-            },
-            TrackDef {
-                wave: HARMONY,
-                gain: 0.05,
-                notes: parse_track(harmony),
-            },
-            TrackDef {
-                wave: BASS,
-                gain: 0.22,
-                notes: parse_track(bass),
-            },
-        ],
-    }
+    theme_def(96.0, [lead, harmony, bass])
 }
 
 /// Driving, in D minor.
@@ -138,26 +123,7 @@ fn game_theme() -> ThemeDef {
     let bass: String = roots.iter().map(|(lo, hi)| octave_bar(lo, hi)).collect();
     let stabs = ["F4", "D4", "E4", "A4", "F4", "A#4", "C#5", "A4"];
     let harmony: String = stabs.iter().map(|n| offbeat_bar(n)).collect();
-    ThemeDef {
-        bpm: 144.0,
-        tracks: vec![
-            TrackDef {
-                wave: LEAD,
-                gain: 0.10,
-                notes: parse_track(lead),
-            },
-            TrackDef {
-                wave: HARMONY,
-                gain: 0.05,
-                notes: parse_track(&harmony),
-            },
-            TrackDef {
-                wave: BASS,
-                gain: 0.22,
-                notes: parse_track(&bass),
-            },
-        ],
-    }
+    theme_def(144.0, [lead, &harmony, &bass])
 }
 
 #[cfg(test)]

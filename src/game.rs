@@ -59,7 +59,6 @@ pub struct Game {
     /// A piece locked while Down was held: soft drop stays off until Down
     /// is released, so it doesn't carry over to the next piece.
     soft_drop_blocked: bool,
-    over: bool,
     events: Vec<GameEvent>,
 }
 
@@ -76,7 +75,6 @@ impl Game {
             gravity_elapsed: 0,
             soft_drop_held: false,
             soft_drop_blocked: false,
-            over: false,
             events: Vec::new(),
         };
         game.spawn(source);
@@ -88,7 +86,7 @@ impl Game {
     }
 
     pub fn is_over(&self) -> bool {
-        self.over
+        self.active.is_none()
     }
 
     /// Events since the last call.
@@ -110,41 +108,43 @@ impl Game {
         piece.cells().iter().all(|&(r, c)| self.board.is_free(r, c))
     }
 
+    /// Makes `piece` the falling piece if it fits.
+    fn try_move(&mut self, piece: Active) -> bool {
+        let fits = self.fits(&piece);
+        if fits {
+            self.active = Some(piece);
+        }
+        fits
+    }
+
     /// Moves the piece sideways by `cols` if it fits.
-    pub fn shift(&mut self, cols: i32) -> bool {
-        let Some(piece) = self.active else {
-            return false;
-        };
-        let moved = piece.offset(0, cols);
-        if self.fits(&moved) {
-            self.active = Some(moved);
+    pub fn shift(&mut self, cols: i32) {
+        if self
+            .active
+            .is_some_and(|p| self.try_move(p.offset(0, cols)))
+        {
             self.events.push(GameEvent::Moved);
-            true
-        } else {
-            false
         }
     }
 
     /// Rotates clockwise (`direction` = 1) or counter-clockwise (-1),
     /// trying the sideways kicks in order.
-    pub fn rotate(&mut self, direction: i32) -> bool {
+    pub fn rotate(&mut self, direction: i32) {
         let Some(piece) = self.active else {
-            return false;
+            return;
         };
         let rotation = (piece.rotation as i32 + direction).rem_euclid(4) as u8;
-        for kick in ROTATION_KICKS {
-            let rotated = Active {
-                rotation,
-                col: piece.col + kick,
-                ..piece
-            };
-            if self.fits(&rotated) {
-                self.active = Some(rotated);
-                self.events.push(GameEvent::Rotated);
-                return true;
-            }
+        let kicked = |kick| Active {
+            rotation,
+            col: piece.col + kick,
+            ..piece
+        };
+        if ROTATION_KICKS
+            .iter()
+            .any(|&kick| self.try_move(kicked(kick)))
+        {
+            self.events.push(GameEvent::Rotated);
         }
-        false
     }
 
     /// Whether soft drop is in effect for the current piece.
@@ -169,26 +169,21 @@ impl Game {
 
     /// Drops the piece as far as it goes and locks it immediately.
     pub fn hard_drop(&mut self, source: &mut dyn PieceSource) {
-        let Some(mut piece) = self.active else {
-            return;
-        };
-        let mut rows = 0;
-        while self.fits(&piece.offset(1, 0)) {
-            piece = piece.offset(1, 0);
-            rows += 1;
+        while let Some(piece) = self.active
+            && self.try_move(piece.offset(1, 0))
+        {
+            self.score += 2;
         }
-        self.active = Some(piece);
-        self.score += 2 * rows;
         self.lock(source);
     }
 
     /// Advances the gravity clock.
     pub fn advance(&mut self, ms: u32, source: &mut dyn PieceSource) {
-        if self.over {
+        if self.is_over() {
             return;
         }
         self.gravity_elapsed += ms;
-        while !self.over && self.gravity_elapsed >= self.interval() {
+        while !self.is_over() && self.gravity_elapsed >= self.interval() {
             self.gravity_elapsed -= self.interval();
             self.gravity_tick(source);
         }
@@ -198,14 +193,10 @@ impl Game {
         let Some(piece) = self.active else {
             return;
         };
-        let down = piece.offset(1, 0);
-        if self.fits(&down) {
-            self.active = Some(down);
-            if self.soft_dropping() {
-                self.score += 1;
-            }
-        } else {
+        if !self.try_move(piece.offset(1, 0)) {
             self.lock(source);
+        } else if self.soft_dropping() {
+            self.score += 1;
         }
     }
 
@@ -235,6 +226,7 @@ impl Game {
     }
 
     /// Releases the next piece at the top, scanning sideways for room.
+    /// If there is none, the game is over.
     fn spawn(&mut self, source: &mut dyn PieceSource) {
         let kind = self.next;
         self.next = source.next_piece();
@@ -244,17 +236,10 @@ impl Game {
             row: kind.spawn_row(),
             col: kind.spawn_col(),
         };
-        for offset in spawn_offsets() {
-            let candidate = start.offset(0, offset);
-            if self.fits(&candidate) {
-                self.active = Some(candidate);
-                self.gravity_elapsed = 0;
-                return;
-            }
+        self.gravity_elapsed = 0;
+        if !spawn_offsets().any(|offset| self.try_move(start.offset(0, offset))) {
+            self.events.push(GameEvent::GameOver);
         }
-        self.active = None;
-        self.over = true;
-        self.events.push(GameEvent::GameOver);
     }
 }
 

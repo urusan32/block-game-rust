@@ -209,12 +209,10 @@ impl App {
         if self.screen == Screen::Playing {
             self.run_time(ms, input);
         }
-        let sounds = std::mem::take(&mut self.sounds);
-        if self.options.sound_effects {
-            sounds
-        } else {
-            Vec::new()
+        if !self.options.sound_effects {
+            self.sounds.clear();
         }
+        std::mem::take(&mut self.sounds)
     }
 
     fn on_key(&mut self, key: Key) {
@@ -233,18 +231,15 @@ impl App {
         }
     }
 
+    /// Up/Down move the selection, wrapping around.
     fn move_selection(&mut self, key: Key, selected: usize, count: usize) -> usize {
-        match key {
-            Key::Up => {
-                self.sounds.push(Sound::MenuMove);
-                (selected + count - 1) % count
-            }
-            Key::Down => {
-                self.sounds.push(Sound::MenuMove);
-                (selected + 1) % count
-            }
-            _ => selected,
-        }
+        let step = match key {
+            Key::Up => count - 1,
+            Key::Down => 1,
+            _ => return selected,
+        };
+        self.sounds.push(Sound::MenuMove);
+        (selected + step) % count
     }
 
     fn main_menu_key(&mut self, key: Key) {
@@ -313,12 +308,8 @@ impl App {
                 game.shift(direction);
                 self.repeat = Repeat::start(direction);
             }
-            Key::Up | Key::Letter('X') => {
-                game.rotate(1);
-            }
-            Key::Letter('Z') => {
-                game.rotate(-1);
-            }
+            Key::Up | Key::Letter('X') => game.rotate(1),
+            Key::Letter('Z') => game.rotate(-1),
             Key::Space => game.hard_drop(&mut *self.source),
             Key::Esc | Key::Letter('P') => self.screen = Screen::Paused,
             _ => {}
@@ -443,14 +434,7 @@ impl App {
 /// wrapping to 0 after max".
 fn step(value: u32, change: i32, max: u32) -> u32 {
     match change {
-        0 => {
-            if value >= max {
-                0
-            } else {
-                value + 1
-            }
-        }
-        c if c < 0 => value.saturating_sub(1),
-        _ => (value + 1).min(max),
+        0 => (value + 1) % (max + 1),
+        _ => value.saturating_add_signed(change).min(max),
     }
 }

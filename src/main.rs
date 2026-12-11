@@ -28,6 +28,8 @@ const FRAME: Color = Color::new(0.35, 0.38, 0.52, 1.0);
 const TEXT: Color = Color::new(0.88, 0.90, 0.95, 1.0);
 const DIM: Color = Color::new(0.55, 0.58, 0.68, 1.0);
 const ACCENT: Color = Color::new(1.0, 0.78, 0.30, 1.0);
+const SHADE: Color = Color::new(0.0, 0.0, 0.0, 0.55);
+const PANEL: Color = Color::new(0.10, 0.11, 0.18, 0.96);
 
 fn window_conf() -> Conf {
     Conf {
@@ -97,41 +99,21 @@ const KEY_MAP: [(KeyCode, Key); 9] = [
     (KeyCode::Backspace, Key::Backspace),
 ];
 
-const LETTERS: [(KeyCode, char); 26] = [
-    (KeyCode::A, 'A'),
-    (KeyCode::B, 'B'),
-    (KeyCode::C, 'C'),
-    (KeyCode::D, 'D'),
-    (KeyCode::E, 'E'),
-    (KeyCode::F, 'F'),
-    (KeyCode::G, 'G'),
-    (KeyCode::H, 'H'),
-    (KeyCode::I, 'I'),
-    (KeyCode::J, 'J'),
-    (KeyCode::K, 'K'),
-    (KeyCode::L, 'L'),
-    (KeyCode::M, 'M'),
-    (KeyCode::N, 'N'),
-    (KeyCode::O, 'O'),
-    (KeyCode::P, 'P'),
-    (KeyCode::Q, 'Q'),
-    (KeyCode::R, 'R'),
-    (KeyCode::S, 'S'),
-    (KeyCode::T, 'T'),
-    (KeyCode::U, 'U'),
-    (KeyCode::V, 'V'),
-    (KeyCode::W, 'W'),
-    (KeyCode::X, 'X'),
-    (KeyCode::Y, 'Y'),
-    (KeyCode::Z, 'Z'),
-];
+/// Letter keys, A to Z.
+const LETTERS: [KeyCode; 26] = {
+    use KeyCode::*;
+    [
+        A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
+    ]
+};
 
 fn read_input() -> Input {
     let mut input = Input::default();
+    let letters = LETTERS.iter().zip('A'..='Z');
     let all = KEY_MAP
         .iter()
         .copied()
-        .chain(LETTERS.iter().map(|&(code, c)| (code, Key::Letter(c))));
+        .chain(letters.map(|(&code, c)| (code, Key::Letter(c))));
     for (code, key) in all {
         if is_key_down(code) && !input.held.contains(&key) {
             input.held.push(key);
@@ -160,21 +142,20 @@ impl View {
         }
     }
 
-    fn rect(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
+    /// A logical rectangle in window coordinates.
+    fn map(&self, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
         let s = self.scale;
-        draw_rectangle(self.x0 + x * s, self.y0 + y * s, w * s, h * s, color);
+        (self.x0 + x * s, self.y0 + y * s, w * s, h * s)
+    }
+
+    fn rect(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
+        let (x, y, w, h) = self.map(x, y, w, h);
+        draw_rectangle(x, y, w, h, color);
     }
 
     fn frame(&self, x: f32, y: f32, w: f32, h: f32, color: Color) {
-        let s = self.scale;
-        draw_rectangle_lines(
-            self.x0 + x * s,
-            self.y0 + y * s,
-            w * s,
-            h * s,
-            3.0 * s,
-            color,
-        );
+        let (x, y, w, h) = self.map(x, y, w, h);
+        draw_rectangle_lines(x, y, w, h, 3.0 * self.scale, color);
     }
 
     /// Text with its baseline at `y`.
@@ -193,16 +174,19 @@ impl View {
     }
 }
 
+/// Piece colors, in `PieceKind` order (I O T S Z J L).
+const PIECE_COLORS: [Color; 7] = [
+    Color::new(0.25, 0.80, 0.85, 1.0),
+    Color::new(0.95, 0.80, 0.25, 1.0),
+    Color::new(0.70, 0.40, 0.90, 1.0),
+    Color::new(0.45, 0.85, 0.35, 1.0),
+    Color::new(0.95, 0.40, 0.40, 1.0),
+    Color::new(0.30, 0.50, 0.95, 1.0),
+    Color::new(0.98, 0.60, 0.25, 1.0),
+];
+
 fn piece_color(kind: PieceKind) -> Color {
-    match kind {
-        PieceKind::I => Color::new(0.25, 0.80, 0.85, 1.0),
-        PieceKind::O => Color::new(0.95, 0.80, 0.25, 1.0),
-        PieceKind::T => Color::new(0.70, 0.40, 0.90, 1.0),
-        PieceKind::S => Color::new(0.45, 0.85, 0.35, 1.0),
-        PieceKind::Z => Color::new(0.95, 0.40, 0.40, 1.0),
-        PieceKind::J => Color::new(0.30, 0.50, 0.95, 1.0),
-        PieceKind::L => Color::new(0.98, 0.60, 0.25, 1.0),
-    }
+    PIECE_COLORS[kind as usize]
 }
 
 fn draw_cell(view: &View, x: f32, y: f32, color: Color) {
@@ -267,20 +251,20 @@ fn draw_game(view: &View, game: &Game, show_board: bool) {
     );
 
     if show_board {
+        let draw_at = |row: i32, col: i32, kind| {
+            let (x, y) = (BOARD_X + col as f32 * CELL, BOARD_Y + row as f32 * CELL);
+            draw_cell(view, x, y, piece_color(kind));
+        };
         for row in 0..BOARD_HEIGHT {
             for col in 0..BOARD_WIDTH {
                 if let Some(kind) = game.board.get(row, col) {
-                    let x = BOARD_X + col as f32 * CELL;
-                    let y = BOARD_Y + row as f32 * CELL;
-                    draw_cell(view, x, y, piece_color(kind));
+                    draw_at(row as i32, col as i32, kind);
                 }
             }
         }
         if let Some(piece) = game.active {
             for (row, col) in piece.cells() {
-                let x = BOARD_X + col as f32 * CELL;
-                let y = BOARD_Y + row as f32 * CELL;
-                draw_cell(view, x, y, piece_color(piece.kind));
+                draw_at(row, col, piece.kind);
             }
         }
     }
@@ -289,26 +273,14 @@ fn draw_game(view: &View, game: &Game, show_board: bool) {
     view.text("NEXT", PANEL_X, BOARD_Y + 24.0, 28.0, DIM);
     let box_y = BOARD_Y + 40.0;
     view.frame(PANEL_X, box_y, 5.0 * CELL, 4.0 * CELL, FRAME);
-    let next = game.next;
-    let cells = next.cells(0);
-    let (min_c, max_c) = cells
-        .iter()
-        .fold((i32::MAX, i32::MIN), |(lo, hi), &(_, c)| {
-            (lo.min(c), hi.max(c))
-        });
-    let (min_r, max_r) = cells
-        .iter()
-        .fold((i32::MAX, i32::MIN), |(lo, hi), &(r, _)| {
-            (lo.min(r), hi.max(r))
-        });
-    let w = (max_c - min_c + 1) as f32 * CELL;
-    let h = (max_r - min_r + 1) as f32 * CELL;
-    let ox = PANEL_X + (5.0 * CELL - w) / 2.0;
-    let oy = box_y + (4.0 * CELL - h) / 2.0;
+    // Center the next piece's cells in the box.
+    let cells = game.next.cells(0);
+    let mid = |v: [i32; 4]| (v.iter().min().unwrap() + v.iter().max().unwrap() + 1) as f32 / 2.0;
+    let (mid_r, mid_c) = (mid(cells.map(|(r, _)| r)), mid(cells.map(|(_, c)| c)));
     for (r, c) in cells {
-        let x = ox + (c - min_c) as f32 * CELL;
-        let y = oy + (r - min_r) as f32 * CELL;
-        draw_cell(view, x, y, piece_color(next));
+        let x = PANEL_X + (2.5 + c as f32 - mid_c) * CELL;
+        let y = box_y + (2.0 + r as f32 - mid_r) * CELL;
+        draw_cell(view, x, y, piece_color(game.next));
     }
 
     let stats = [
@@ -323,21 +295,10 @@ fn draw_game(view: &View, game: &Game, show_board: bool) {
     }
 }
 
+/// Dims the screen and draws a framed box on it.
 fn overlay(view: &View, top: f32, height: f32) {
-    view.rect(
-        0.0,
-        0.0,
-        SCREEN_W,
-        SCREEN_H,
-        Color::new(0.0, 0.0, 0.0, 0.55),
-    );
-    view.rect(
-        60.0,
-        top,
-        SCREEN_W - 120.0,
-        height,
-        Color::new(0.10, 0.11, 0.18, 0.96),
-    );
+    view.rect(0.0, 0.0, SCREEN_W, SCREEN_H, SHADE);
+    view.rect(60.0, top, SCREEN_W - 120.0, height, PANEL);
     view.frame(60.0, top, SCREEN_W - 120.0, height, FRAME);
 }
 
@@ -375,13 +336,8 @@ fn draw_game_over(view: &View, app: &App) {
 fn draw_high_scores(view: &View, app: &App) {
     let cx = SCREEN_W / 2.0;
     view.centered("HIGH SCORES", cx, 110.0, 56.0, ACCENT);
-    let columns = [
-        (120.0, "RANK"),
-        (220.0, "NAME"),
-        (330.0, "SCORE"),
-        (470.0, "LEVEL"),
-    ];
-    for (x, label) in columns {
+    let columns = [120.0, 220.0, 330.0, 470.0];
+    for (x, label) in columns.into_iter().zip(["RANK", "NAME", "SCORE", "LEVEL"]) {
         view.text(label, x, 180.0, 24.0, DIM);
     }
     let scores = app.high_scores();
@@ -395,10 +351,15 @@ fn draw_high_scores(view: &View, app: &App) {
         } else {
             TEXT
         };
-        view.text(&format!("{:>2}.", i + 1), 120.0, y, 30.0, color);
-        view.text(&entry.initials, 220.0, y, 30.0, color);
-        view.text(&entry.score.to_string(), 330.0, y, 30.0, color);
-        view.text(&entry.level.to_string(), 470.0, y, 30.0, color);
+        let cells = [
+            format!("{:>2}.", i + 1),
+            entry.initials.clone(),
+            entry.score.to_string(),
+            entry.level.to_string(),
+        ];
+        for (x, text) in columns.into_iter().zip(cells) {
+            view.text(&text, x, y, 30.0, color);
+        }
     }
     view.centered("Enter / Esc: back", cx, SCREEN_H - 40.0, 20.0, DIM);
 }
