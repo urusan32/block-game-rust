@@ -54,7 +54,11 @@ pub struct Game {
     pub start_level: u32,
     /// Milliseconds since the last gravity tick (or since the piece spawned).
     gravity_elapsed: u32,
-    soft_drop: bool,
+    /// Down is held.
+    soft_drop_held: bool,
+    /// A piece locked while Down was held: soft drop stays off until Down
+    /// is released, so it doesn't carry over to the next piece.
+    soft_drop_blocked: bool,
     over: bool,
     events: Vec<GameEvent>,
 }
@@ -70,7 +74,8 @@ impl Game {
             lines: 0,
             start_level,
             gravity_elapsed: 0,
-            soft_drop: false,
+            soft_drop_held: false,
+            soft_drop_blocked: false,
             over: false,
             events: Vec::new(),
         };
@@ -94,7 +99,7 @@ impl Game {
     /// Current gravity interval, taking soft drop into account.
     pub fn interval(&self) -> u32 {
         let normal = rules::gravity_ms(self.level());
-        if self.soft_drop {
+        if self.soft_dropping() {
             normal.min(rules::SOFT_DROP_MS)
         } else {
             normal
@@ -142,8 +147,24 @@ impl Game {
         false
     }
 
-    pub fn set_soft_drop(&mut self, on: bool) {
-        self.soft_drop = on;
+    /// Whether soft drop is in effect for the current piece.
+    pub fn soft_dropping(&self) -> bool {
+        self.soft_drop_held && !self.soft_drop_blocked
+    }
+
+    /// Tells the game whether Down is held.
+    pub fn set_soft_drop(&mut self, held: bool) {
+        if !held {
+            self.soft_drop_blocked = false;
+        }
+        let was_dropping = self.soft_dropping();
+        self.soft_drop_held = held;
+        if self.soft_dropping() && !was_dropping {
+            // Time already waited counts toward the first soft-drop tick, but
+            // if that tick is already due it comes on the next millisecond and
+            // the rest follow one interval apart: at most one row falls at once.
+            self.gravity_elapsed = self.gravity_elapsed.min(self.interval() - 1);
+        }
     }
 
     /// Drops the piece as far as it goes and locks it immediately.
@@ -180,7 +201,7 @@ impl Game {
         let down = piece.offset(1, 0);
         if self.fits(&down) {
             self.active = Some(down);
-            if self.soft_drop {
+            if self.soft_dropping() {
                 self.score += 1;
             }
         } else {
@@ -196,6 +217,9 @@ impl Game {
             self.board.set(r as usize, c as usize, Some(piece.kind));
         }
         self.events.push(GameEvent::Locked);
+        if self.soft_drop_held {
+            self.soft_drop_blocked = true;
+        }
 
         let level_before = self.level();
         let cleared = self.board.clear_full_rows();

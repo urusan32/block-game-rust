@@ -14,7 +14,7 @@ Pieces fall one row per gravity tick. The tick interval starts fairly slow and g
 
 Locking follows the gravity clock. Between ticks the player can freely slide and rotate the piece, even when it is resting on the stack. On each gravity tick, if the piece can move down one row it does. If moving down would make it intersect the stack or floor, it locks in place at that moment. So a player can slide a piece sideways at the last moment, as long as they do it before the next tick.
 
-Soft drop (holding Down) shortens the tick interval to 50 ms (or the normal interval, if that is already shorter). Locking still happens on a failed tick. Hard drop moves the piece straight down as far as it can go and locks it immediately.
+Soft drop (holding Down) shortens the tick interval to 50 ms (or the normal interval, if that is already shorter). Locking still happens on a failed tick. Soft drop ends when the piece locks: to soft drop the next piece, the player releases Down and presses it again. Hard drop moves the piece straight down as far as it can go and locks it immediately.
 
 When a piece locks, any full rows are cleared, the rows above move down, and the next piece is released at the top.
 
@@ -105,7 +105,7 @@ the Gherkin tests drive exact timings ("when 800 ms pass") with no window.
   (walls, floor, top, stack), placing cells, clearing full rows.
 - game.rs: one game in progress: board, active piece (kind, rotation, row,
   col), next piece, score, lines, start level, gravity accumulator, soft drop
-  flag. Operations: shift(cols), rotate(dir) with kicks 0,-1,+1,-2,+2,
+  state (Down held, and blocked after a lock until Down is released). Operations: shift(cols), rotate(dir) with kicks 0,-1,+1,-2,+2,
   hard_drop, set_soft_drop, and advance(ms). The gravity accumulator is not reset
   by moving or rotating, only when a new piece spawns. On each gravity tick:
   move down, or lock -> clear rows -> score -> spawn (with the column scan) ->
@@ -148,6 +148,11 @@ the Gherkin tests drive exact timings ("when 800 ms pass") with no window.
 - The gravity timer restarts when a new piece spawns.
 - Releasing Down returns to the normal interval; time already accumulated
   carries over (a tick fires at once if it is already past due).
+- Pressing Down: time already accumulated counts toward the first soft-drop
+  tick. If 50 ms or more have already passed, the piece falls one row on
+  the next millisecond and then every 50 ms; pressing Down late in a slow
+  tick never makes it jump several rows at once.
+- Soft drop also ends when a piece locks by hard drop while Down is held.
 - While paused, gravity, auto-repeat and the music position all stop.
 - Game over plays its sound and switches to the menu theme on the game over
   screen.
