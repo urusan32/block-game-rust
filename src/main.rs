@@ -1,5 +1,7 @@
 //! Window, keyboard, drawing and audio device. All rules live in the library.
 
+mod focus;
+
 use block_game::app::{App, Menu, Screen};
 use block_game::audio::{AudioCommand, AudioOut};
 use block_game::bag::BagSource;
@@ -9,6 +11,8 @@ use block_game::piece::PieceKind;
 use block_game::rules::{BOARD_HEIGHT, BOARD_WIDTH};
 use macroquad::prelude::*;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+const WINDOW_TITLE: &str = "Block Game";
 
 /// Logical screen size; the picture is scaled to fit the window.
 const SCREEN_W: f32 = 640.0;
@@ -27,7 +31,7 @@ const ACCENT: Color = Color::new(1.0, 0.78, 0.30, 1.0);
 
 fn window_conf() -> Conf {
     Conf {
-        window_title: "Block Game".to_string(),
+        window_title: WINDOW_TITLE.to_string(),
         window_width: SCREEN_W as i32,
         window_height: SCREEN_H as i32,
         ..Default::default()
@@ -49,8 +53,10 @@ async fn main() {
     let mut last_music = None;
     let mut last_volume = None;
     let mut leftover_ms = 0.0f64;
+    let mut focus = focus::FocusRequest::new();
 
     loop {
+        focus.poll(WINDOW_TITLE);
         let input = read_input();
         // Long stalls (e.g. window dragged) are capped rather than replayed.
         leftover_ms += (get_frame_time() as f64 * 1000.0).min(250.0);
